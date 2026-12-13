@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta http-equiv="Content-Security-Policy" content="default-src * 'unsafe-inline' 'unsafe-eval' data: blob:;">
+  <title>Senda Cinema TV</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #070d17;
+      color: #f8fafc;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .boot-wrap {
+      width: 100%;
+      height: 100%;
+      padding: 64px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+    }
+    .boot-badge {
+      width: 92px;
+      height: 92px;
+      border-radius: 24px;
+      background: #10b981;
+      color: #042f2e;
+      font-size: 48px;
+      font-weight: 900;
+      line-height: 92px;
+      margin-bottom: 24px;
+    }
+    .boot-title {
+      font-size: 44px;
+      font-weight: 800;
+      margin: 0 0 12px 0;
+    }
+    .boot-status {
+      font-size: 26px;
+      color: #94a3b8;
+      margin: 0 0 32px 0;
+      max-width: 900px;
+      line-height: 1.4;
+    }
+    .boot-actions {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+    .boot-actions.is-visible {
+      display: flex;
+    }
+    .boot-btn {
+      padding: 18px 30px;
+      border-radius: 16px;
+      background: #152236;
+      border: 3px solid #334155;
+      color: #f8fafc;
+      font-size: 24px;
+      font-weight: 800;
+      margin: 8px 12px;
+    }
+    .boot-btn.is-focused {
+      background: #f59e0b;
+      border-color: #fef3c7;
+      color: #090d16;
+      box-shadow: 0 0 0 4px #fde68a;
+    }
+  </style>
+</head>
+<body>
+  <div class="boot-wrap">
+    <div class="boot-badge">S</div>
+    <h1 class="boot-title">Senda Cinema TV</h1>
+    <p class="boot-status" id="bootStatus">Connecting to Senda Living-Room Cinema…</p>
+    <div class="boot-actions" id="bootActions">
+      <div class="boot-btn is-focused" data-act="retry">Retry Connection</div>
+      <div class="boot-btn" data-act="launch">Launch Now</div>
+      <div class="boot-btn" data-act="probe">Hardware Probe</div>
+      <div class="boot-btn" data-act="exit">Exit App</div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      var HOST = "https://senda.mandmlearning.com";
+      var HEALTH_URL = HOST + "/api/auth/tv-pair/health";
+      var APP_URL = HOST + "/tv?platform=tizen&shell=1.0.0";
+      var PROBE_URL = HOST + "/tv?probe=1&platform=tizen&shell=1.0.0";
+
+      var qs = window.location.search || "";
+      var wantProbe = qs.indexOf("probe=1") !== -1;
+
+      // Register ONLY the 3 safe media keys (never volume or color keys)
+      var SAFE_KEYS = ["MediaPlayPause", "MediaPlay", "MediaPause"];
+      if (window.tizen && window.tizen.tvinputdevice && typeof window.tizen.tvinputdevice.registerKey === "function") {
+        for (var i = 0; i < SAFE_KEYS.length; i++) {
+          try { window.tizen.tvinputdevice.registerKey(SAFE_KEYS[i]); } catch (e) {}
+        }
+      }
+
+      var statusEl = document.getElementById("bootStatus");
+      var actionsEl = document.getElementById("bootActions");
+      var btns = document.querySelectorAll("#bootActions .boot-btn");
+      var focusIdx = 0;
+      var inRecovery = false;
+
+      function updateFocus() {
+        for (var i = 0; i < btns.length; i++) {
+          btns[i].className = "boot-btn" + (i === focusIdx ? " is-focused" : "");
+        }
+      }
+
+      function exitTizenApp() {
+        try {
+          if (window.tizen && window.tizen.application) {
+            window.tizen.application.getCurrentApplication().exit();
+            return;
+          }
+        } catch (e) {}
+        window.history.back();
+      }
+
+      function showRecovery(reason) {
+        inRecovery = true;
+        if (statusEl) statusEl.textContent = reason || "Could not reach Senda Cinema. Check Wi-Fi or press OK to retry.";
+        if (actionsEl) actionsEl.className = "boot-actions is-visible";
+        updateFocus();
+      }
+
+      function launch(targetUrl) {
+        if (statusEl) statusEl.textContent = "Opening Senda Cinema TV…";
+        window.location.replace(targetUrl);
+      }
+
+      function checkAndBoot() {
+        inRecovery = false;
+        if (actionsEl) actionsEl.className = "boot-actions";
+        if (statusEl) statusEl.textContent = "Connecting to Senda Living-Room Cinema…";
+
+        var target = wantProbe ? PROBE_URL : APP_URL;
+        if (typeof window.fetch !== "function") {
+          launch(target);
+          return;
+        }
+
+        var settled = false;
+        var timer = setTimeout(function () {
+          if (settled) return;
+          settled = true;
+          showRecovery("Senda did not respond within 4 seconds. Press OK to retry or Launch Now.");
+        }, 4000);
+
+        // mode: "no-cors" works cleanly from TizenBrew (cdn.jsdelivr.net / 127.0.0.1 / file://)
+        // without requiring cross-origin ACAO headers, while still rejecting when truly offline.
+        window.fetch(HEALTH_URL + "?t=" + Date.now(), { mode: "no-cors", cache: "no-store" })
+          .then(function () {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            launch(target);
+          })
+          .catch(function () {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            showRecovery("Network unavailable on TV. Check Wi-Fi and press OK to retry.");
+          });
+      }
+
+      window.addEventListener("keydown", function (ev) {
+        var kc = ev.keyCode || ev.which || 0;
+        if (kc === 10009 || kc === 27 || kc === 8) {
+          ev.preventDefault();
+          exitTizenApp();
+          return;
+        }
+        if (!inRecovery) return;
+        if (kc === 37 || ev.key === "ArrowLeft") {
+          ev.preventDefault();
+          focusIdx = (focusIdx - 1 + btns.length) % btns.length;
+          updateFocus();
+        } else if (kc === 39 || ev.key === "ArrowRight") {
+          ev.preventDefault();
+          focusIdx = (focusIdx + 1) % btns.length;
+          updateFocus();
+        } else if (kc === 13 || ev.key === "Enter") {
+          ev.preventDefault();
+          var act = btns[focusIdx] ? btns[focusIdx].getAttribute("data-act") : "retry";
+          if (act === "retry") checkAndBoot();
+          else if (act === "launch") launch(APP_URL);
+          else if (act === "probe") launch(PROBE_URL);
+          else if (act === "exit") exitTizenApp();
+        }
+      });
+
+      checkAndBoot();
+    })();
+  </script>
+</body>
+</html>

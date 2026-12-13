@@ -1,0 +1,13 @@
+{
+  "name": "senda-cinema-tv",
+  "version": "1.0.0",
+  "description": "Senda Cinema TV — 10-Foot Spanish & English Video Glossing Cinema for Samsung Tizen Smart TVs (Minimal 7-Key SolarCell Remote)",
+  "packageType": "app",
+  "appName": "Senda Cinema TV",
+  "appPath": "app/index.html",
+  "keys": [
+    "MediaPlayPause",
+    "MediaPlay",
+    "MediaPause"
+  ]
+}
